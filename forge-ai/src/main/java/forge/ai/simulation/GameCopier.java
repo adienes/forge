@@ -114,8 +114,9 @@ public class GameCopier {
         newGame.setNoGUIUser();
         newGame.dangerouslySetTimestamp(origGame.getTimestamp());
 
-        for (int i = 0; i < origGame.getPlayers().size(); i++) {
-            Player origPlayer = origGame.getPlayers().get(i);
+        // fcsim: every registered player, those who have left the game too (marked lost below)
+        for (int i = 0; i < origGame.getRegisteredPlayers().size(); i++) {
+            Player origPlayer = origGame.getRegisteredPlayers().get(i);
             Player newPlayer = newGame.getPlayer(origPlayer.getId());
             newPlayer.setTeam(origPlayer.getTeam());
             newPlayer.setLife(origPlayer.getLife(), null);
@@ -147,6 +148,19 @@ public class GameCopier {
             }
             playerMap.put(origPlayer, newPlayer);
         }
+        // fcsim: a player who has left the game stays out of it in the copy. Done while the copy has no cards, so
+        // leaving moves nothing and triggers nothing.
+        for (Player origPlayer : origGame.getRegisteredPlayers()) {
+            if (origPlayer.isInGame()) {
+                continue;
+            }
+            Player newPlayer = playerMap.get(origPlayer);
+            final forge.game.player.PlayerOutcome out = origPlayer.getOutcome();
+            if (out.lossState == null || !newPlayer.loseConditionMet(out.lossState, out.loseConditionSpell)) {
+                newPlayer.concede();
+            }
+            newGame.onPlayerLost(newPlayer);
+        }
 
         PhaseHandler origPhaseHandler = origGame.getPhaseHandler();
         Player newPlayerTurn = playerMap.get(origPhaseHandler.getPlayerTurn());
@@ -158,11 +172,16 @@ public class GameCopier {
 
         copyGameState(newGame, aiPlayer);
 
+        // fcsim: what the copy does not have (the commander of a player who has left, a stale effect card) maps to
+        // null, which these methods skip, instead of throwing
+        final IEntityMap orNull = lenientMap(newGame);
         for (Player origPlayer : playerMap.keySet()) {
             Player newPlayer = playerMap.get(origPlayer);
-            origPlayer.copyCommandersToSnapshot(newPlayer, gameObjectMap::map);
-            origPlayer.copyKnownTopCardToSnapshot(newPlayer, gameObjectMap::map);
-            origPlayer.copyEffectCardsToSnapshot(newPlayer, gameObjectMap::map);
+            if (origPlayer.isInGame()) {
+                origPlayer.copyCommandersToSnapshot(newPlayer, c -> (Card) orNull.map(c));
+                origPlayer.copyKnownTopCardToSnapshot(newPlayer, gameObjectMap::map);
+                origPlayer.copyEffectCardsToSnapshot(newPlayer, c -> (Card) orNull.map(c));
+            }
             ((PlayerZoneBattlefield) newPlayer.getZone(ZoneType.Battlefield)).setTriggers(true);
         }
         newGame.getTriggerHandler().clearSuppression(TriggerType.ChangesZone);
@@ -246,12 +265,13 @@ public class GameCopier {
         Collections.reverse(entries);
         for (SpellAbilityStackInstance origEntry : entries) {
             SpellAbility origSa = origEntry.getSpellAbility();
+            // fcsim: only spells are copied; an ability's source may be gone (a sacrificed token), so it is not looked up
+            if (!origSa.isSpell()) {
+                continue;
+            }
             Card origHostCard = origSa.getHostCard();
             Card newCard = map.map(origHostCard);
-            SpellAbility newSa = null;
-            if (origSa.isSpell()) {
-                newSa = findSAInCard(origSa, newCard);
-            }
+            SpellAbility newSa = findSAInCard(origSa, newCard);
             if (newSa != null) {
                 newSa.setActivatingPlayer(map.map(origSa.getActivatingPlayer()));
                 if (origSa.usesTargeting()) {
