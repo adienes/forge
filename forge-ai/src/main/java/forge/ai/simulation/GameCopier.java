@@ -710,7 +710,25 @@ public class GameCopier {
             Card otherCard = cardMap.get(card);
             if (card.getEffectSource() != null) {
                 // this matters for correct MayPlay matching
-                otherCard.setEffectSource(cardMap.get(card.getEffectSource()));
+                // fcsim: as the effect saw its source
+                otherCard.setEffectSource(mapAsSeen(card.getEffectSource()));
+            }
+        }
+        // fcsim: which card exiled each exiled card, and who: an adventure card on its adventure, and the cards
+        // "exiled with" a card that lets its owner play them.
+        for (Card card : origGame.getCardsIn(ZoneType.Exile)) {
+            Card otherCard = cardMap.get(card);
+            if (otherCard == null) {
+                continue;
+            }
+            if (card.getExiledWith() != null) {
+                Card with = mapAsSeen(card.getExiledWith());
+                if (with != null) {
+                    otherCard.setExiledWith(with);
+                }
+            }
+            if (card.getExiledBy() != null && playerMap.containsKey(card.getExiledBy())) {
+                otherCard.setExiledBy(playerMap.get(card.getExiledBy()));
             }
         }
 
@@ -989,6 +1007,27 @@ public class GameCopier {
             }
         }
         return null;
+    }
+
+    /**
+     * fcsim: the copy of a card as another object saw it. An effect's source and an exiled card's "exiled with"
+     * are the card as it was then: an adventure exiled from the stack was its adventure half, a different face from the
+     * card in exile now. The copy gets a last-known copy of the mapped card in that face, so the effect names the same
+     * source (a play it grants is found in the copy by its description, which ends "by Flameshape (6)") and an adventure
+     * card in exile is still on its adventure. Null if the card is not in the copy.
+     */
+    private Card mapAsSeen(Card orig) {
+        Card mapped = cardMap.get(orig);
+        if (mapped == null) {
+            return null;
+        }
+        CardStateName face = orig.getCurrentStateName();
+        if (face != mapped.getCurrentStateName() && mapped.hasState(face)) {
+            Card seen = CardCopyService.getLKICopy(mapped);
+            seen.setState(face, true); // and its view: the description names the card as its view prints it
+            return seen;
+        }
+        return mapped;
     }
 
     private class CopiedGameObjectMap implements IEntityMap {
