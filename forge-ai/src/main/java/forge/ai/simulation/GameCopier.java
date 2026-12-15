@@ -172,6 +172,7 @@ public class GameCopier {
         PhaseHandler origPhaseHandler = origGame.getPhaseHandler();
         Player newPlayerTurn = playerMap.get(origPhaseHandler.getPlayerTurn());
         newGame.getPhaseHandler().devModeSet(origPhaseHandler.getPhase(), newPlayerTurn, origPhaseHandler.getTurn());
+        copyExtraTurns(origPhaseHandler, newGame);  // fcsim: the pending extra turns
         newGame.getTriggerHandler().suppressMode(TriggerType.ChangesZone);
         for (Player p : newGame.getPlayers()) {
             ((PlayerZoneBattlefield) p.getZone(ZoneType.Battlefield)).setTriggers(false);
@@ -1173,5 +1174,29 @@ public class GameCopier {
             return result;
         // TODO: Have only one GameObject map?
         return playerMap.inverse().get(o);
+    }
+
+    /** fcsim: the original's pending extra turns, bottom of the stack first, for the copy's players. */
+    @SuppressWarnings("unchecked")
+    private void copyExtraTurns(PhaseHandler from, Game newGame) {
+        try {
+            java.lang.reflect.Field f = PhaseHandler.class.getDeclaredField("extraTurns");
+            f.setAccessible(true);
+            java.util.Stack<forge.game.phase.ExtraTurn> src = (java.util.Stack<forge.game.phase.ExtraTurn>) f.get(from);
+            java.util.Stack<forge.game.phase.ExtraTurn> dst =
+                    (java.util.Stack<forge.game.phase.ExtraTurn>) f.get(newGame.getPhaseHandler());
+            dst.clear();
+            for (forge.game.phase.ExtraTurn et : src) {
+                Player p = playerMap.get(et.getPlayer());
+                if (p != null) {
+                    dst.push(new forge.game.phase.ExtraTurn(p));
+                }
+            }
+            for (Player p : newGame.getPlayers()) {
+                p.setExtraTurnCount(newGame.getPhaseHandler().getExtraTurnForPlayer(p));
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("fcsim: cannot read PhaseHandler.extraTurns", e);
+        }
     }
 }
