@@ -7,6 +7,7 @@ import forge.ai.LobbyPlayerAi;
 import forge.card.CardRarity;
 import forge.card.CardRules;
 import forge.card.CardType;
+import forge.card.GamePieceType;
 import forge.card.CardStateName;
 import forge.game.*;
 import forge.game.ability.AbilityFactory;
@@ -14,7 +15,6 @@ import forge.game.ability.AbilityKey;
 import forge.game.ability.effects.CharmEffect;
 import forge.game.ability.effects.DetachedCardEffect;
 import forge.game.card.*;
-import forge.game.card.token.TokenInfo;
 import forge.game.combat.Combat;
 import forge.game.mana.Mana;
 import forge.game.phase.PhaseHandler;
@@ -797,7 +797,11 @@ public class GameCopier {
     private static final boolean USE_FROM_PAPER_CARD = true;
     private Card createCardCopy(Game newGame, Player newOwner, Card c, Player aiPlayer) {
         if (c.isToken() && !c.isImmutable()) {
-            Card result = new TokenInfo(c).makeOneToken(newOwner, c.getId());
+            // a bare token: copying the copiable characteristics brings its keywords after the SVars they name (a
+            // keyword such as ETBReplacement:Other:ChooseCT cannot be made before its SVar exists)
+            Card result = new Card(c.getId(), newGame);
+            result.setOwner(newOwner);
+            result.setGamePieceType(GamePieceType.TOKEN);
             new CardCopyService(c).copyCopiableCharacteristics(result, null, null);
             // a token copy of a transforming (or otherwise multi-faced) permanent has its other faces too, and may be
             // showing one of them: without them it cannot be put back in the state it is in
