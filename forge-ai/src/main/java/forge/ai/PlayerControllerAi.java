@@ -431,7 +431,24 @@ public class PlayerControllerAi extends PlayerController {
         if (delayedReveal != null) {
             reveal(delayedReveal);
         }
-        return SpellApiToAi.Converter.get(sa).chooseSingleEntity(player, sa, optionList, isOptional, targetedPlayer, params);
+        T chosen = SpellApiToAi.Converter.get(sa).chooseSingleEntity(player, sa, optionList, isOptional, targetedPlayer, params);
+        if (sa != null && sa.getApi() == ApiType.Play) {
+            // PlayAi.chooseSingleCard picks only a card it would cast: that pick is the decision (see playSaFromPlayEffect)
+            setPlayEffectPick(chosen instanceof Card c ? c : null);
+        }
+        return chosen;
+    }
+
+    /** The card picked from a Play effect's offer ("you may cast ..."), whose cast is made (see playSaFromPlayEffect). */
+    private Card playEffectPick;
+
+    /**
+     * The card this player picked from the offer a Play effect is resolving, or null for none: the next
+     * {@link #playSaFromPlayEffect} of that card casts it. A controller that picks by other means than
+     * PlayAi.chooseSingleCard sets its pick here.
+     */
+    public void setPlayEffectPick(Card picked) {
+        playEffectPick = picked;
     }
 
     @Override
@@ -1695,6 +1712,9 @@ public class PlayerControllerAi extends PlayerController {
     public boolean playSaFromPlayEffect(SpellAbility tgtSA) {
         boolean optional = !tgtSA.getPayCosts().isMandatory();
         boolean noManaCost = tgtSA.hasParam("WithoutManaCost");
+        final Card host = tgtSA.getHostCard();
+        final boolean picked = playEffectPick != null && host != null && playEffectPick.getId() == host.getId();
+        playEffectPick = null;
         if (tgtSA instanceof Spell spell) { // Isn't it ALWAYS a spell?
 
             // PlayEffect marks the spell with the madness alternative cost; the madness keyword itself sits on the
@@ -1703,16 +1723,25 @@ public class PlayerControllerAi extends PlayerController {
                     && ComputerUtilCost.canPayCost(tgtSA, player, false)) {
                 return ComputerUtil.playStack(tgtSA, player, getGame()); // otherwise the card is just lost
             }
-            // Beseech the Mirror -> Gaea's Will / Yawgmoth's Will: the generic check declines the engine, but
-            // PlayAi.chooseSingleCard already picked it on purpose, and a free cast beats it going to the hand
-            final CardState realState = tgtSA.getHostCard().getState(CardStateName.Original);
-            if (noManaCost && ("YawgmothsWill".equals(tgtSA.getParamOrDefault("AILogic", ""))
-                || realState != null && realState.hasKeyword(Keyword.BARGAIN))) {
-                return ComputerUtil.playStack(tgtSA, player, getGame());
+            if (picked && optional) {
+                // The card was picked from the offer because it would be cast (PlayAi.chooseSingleCard checks that; an
+                // engine such as Yawgmoth's Will found by Beseech the Mirror is picked on purpose), or by a controller
+                // that decided to cast it: the pick was the decision. Asking again here, on the spell as cast, could
+                // come out the other way (other targets, a random check in the API's AI, an engine the generic check
+                // declines) and lose the offer. Its targets: the AI's own, else as for a cast it must make, and legal ones
+                // for a part that the API's AI left without (some return WillPlay for a mandatory use and choose none).
+                if (brains.canPlayFromEffectAI(spell, false, noManaCost) != AiPlayDecision.WillPlay) {
+                    if (brains.canPlayFromEffectAI(spell, true, noManaCost) != AiPlayDecision.WillPlay) {
+                        return false;
+                    }
+                    targetWhereMissing(spell);
+                }
+                // a spell that fails to target goes back where it was, and playStack still says it was played
+                final int before = getGame().getStack().size();
+                return ComputerUtil.playStack(tgtSA, player, getGame()) && getGame().getStack().size() > before;
             }
             // TODO if mandatory AI is only forced to use mana when it's already in the pool
             // Suspend is optional in the rules, but declining after the last TIME counter leaves the card exiled.
-            final Card host = tgtSA.getHostCard();
             final boolean lastSuspendCast = tgtSA.isCastFromPlayEffect() && host != null
                     && host.isInZone(ZoneType.Exile) && host.hasKeyword(Keyword.SUSPEND)
                     && host.getCounters(CounterEnumType.TIME) == 0;
@@ -1722,6 +1751,30 @@ public class PlayerControllerAi extends PlayerController {
             return false; // didn't play spell
         }
         return true;
+    }
+
+    /** Fills the targets each part of a spell still lacks with legal ones, the opponents and theirs first. */
+    private void targetWhereMissing(SpellAbility sa) {
+        for (SpellAbility a = sa; a != null; a = a.getSubAbility()) {
+            if (!a.usesTargeting() || a.isTargetNumberValid()) {
+                continue;
+            }
+            try {
+                List<GameEntity> options = new ArrayList<>(a.getTargetRestrictions().getAllCandidates(a, false));
+                options.sort(Comparator.comparing(e -> !(e instanceof Player o ? player.isOpponentOf(o)
+                        : e instanceof Card c && player.isOpponentOf(c.getController()))));
+                for (GameEntity e : options) {
+                    if (a.isMinTargetChosen()) {
+                        break;
+                    }
+                    if (!a.getTargets().contains(e) && a.canTarget(e)) {
+                        a.getTargets().add(e);
+                    }
+                }
+            } catch (RuntimeException ignored) {
+                // the spell fails to target, and is not cast
+            }
+        }
     }
 
     @Override
