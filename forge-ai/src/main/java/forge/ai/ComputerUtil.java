@@ -144,7 +144,8 @@ public class ComputerUtil {
         }
         if (chooseTargets != null) {
             chooseTargets.accept(sa);
-            if (!sa.isTargetNumberValid()) {
+            // every part needs its targets (a mode chosen above is a part of its own), or the costs would be paid for nothing
+            if (!game.getStack().hasLegalTargeting(sa)) {
                 // the spell is already in the stack zone: it has to go back, or it is lost
                 abandonCast(game, sa, hz, movedToStack, new CostPayment(sa.getPayCosts(), sa));
                 return false;
