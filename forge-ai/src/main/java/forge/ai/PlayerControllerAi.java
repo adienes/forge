@@ -1672,7 +1672,12 @@ public class PlayerControllerAi extends PlayerController {
         }
     }
 
-    private boolean prepareSingleSa(final Card host, SpellAbility sa, boolean isMandatory) {
+    /**
+     * Chooses the modes and targets of a triggered ability as it goes on the stack (or resolves, for a static trigger);
+     * false when it cannot be put there. Protected so that a controller deciding for the AI's player in another way can
+     * choose them.
+     */
+    protected boolean prepareSingleSa(final Card host, SpellAbility sa, boolean isMandatory) {
         if (sa.getApi() == ApiType.Charm) {
             if (!CharmEffect.makeChoices(sa)) {
                 return false;
