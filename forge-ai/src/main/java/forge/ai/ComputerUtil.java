@@ -159,7 +159,7 @@ public class ComputerUtil {
         game.getStack().freezeStack(sa);
 
         final CostPayment pay = new CostPayment(cost, sa);
-        if (pay.payComputerCosts(new AiCostDecision(ai, sa, false))) {
+        if (pay.payComputerCosts(costDecisions(ai, sa, false))) {
             RunawayLoop.noteEquip(ai, sa, freeEquip);
             game.getStack().addAndUnfreeze(sa);
             if (sa.getSplicedCards() != null && !sa.getSplicedCards().isEmpty()) {
@@ -300,7 +300,7 @@ public class ComputerUtil {
             return false;
         }
 
-        if (pay.payComputerCosts(new AiCostDecision(ai, sa, false))) {
+        if (pay.payComputerCosts(costDecisions(ai, sa, false))) {
             game.getStack().add(sa);
             return true;
         }
@@ -321,12 +321,21 @@ public class ComputerUtil {
 
         final Cost cost = sa.getPayCosts();
         final CostPayment pay = new CostPayment(cost, sa);
-        if (pay.payComputerCosts(new AiCostDecision(ai, sa, effect))) {
+        if (pay.payComputerCosts(costDecisions(ai, sa, effect))) {
             AbilityUtils.resolve(sa);
             return true;
         }
 
         return false;
+    }
+
+    /**
+     * Who decides how a cost is paid (what to sacrifice, discard, exile or tap): the paying player's controller, which
+     * may be an AI controller that decides some of it another way.
+     */
+    private static CostDecisionMakerBase costDecisions(final Player ai, final SpellAbility sa, final boolean effect) {
+        return ai.getController() instanceof PlayerControllerAi pc
+                ? pc.getCostDecisionMaker(ai, sa, effect, null) : new AiCostDecision(ai, sa, effect);
     }
 
     public static Card getCardPreference(final Player ai, final Card activate, final String pref, final CardCollection typeList) {
