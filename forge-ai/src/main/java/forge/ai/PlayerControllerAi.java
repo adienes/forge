@@ -1627,7 +1627,11 @@ public class PlayerControllerAi extends PlayerController {
         }
     }
 
-    void chooseNewTargetsForCopy(final SpellAbility copy) {
+    /**
+     * New targets for a copy of a spell that may choose them (a copy put on the stack by {@link #orderAndPlaySimultaneousSa}).
+     * Protected so that a controller deciding for the AI's player in another way (a human-like pilot) can choose them.
+     */
+    protected void chooseNewTargetsForCopy(final SpellAbility copy) {
         if (forge.ai.simulation.StackLoops.naruCopy(player, copy)) {
             return; // Naru Meha with Ghostly Flicker: the copy goes for Naru Meha and the land of the loop, or ends it
         }
